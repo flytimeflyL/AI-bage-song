@@ -2,10 +2,12 @@
 name: AI扒歌助手 iOS Build
 
 on:
-  workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -15,36 +17,51 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Find and extract project ZIP
+      - name: Extract project ZIP
         run: |
-          ZIP_FILE=$(find . -maxdepth 1 -type f | head -n 1)
+          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" -print -quit)
           if [ -z "$ZIP_FILE" ]; then
-            echo "没有找到项目压缩包"
+            echo "没有找到项目 ZIP 文件"
             exit 1
           fi
-          echo "找到文件：$ZIP_FILE"
           mkdir -p extracted
           unzip -q "$ZIP_FILE" -d extracted
 
       - name: Find Xcode project
         run: |
-          PROJECT=$(find extracted -type d -name "*.xcodeproj" -print -quit)
+          PROJECT=$(find extracted -name "*.xcodeproj" -print -quit)
           if [ -z "$PROJECT" ]; then
             echo "没有找到 Xcode 项目"
-            find extracted -maxdepth 4 -type f
             exit 1
           fi
-          echo "XCODE_PROJECT=$PROJECT" >> "$GITHUB_ENV"
-          echo "找到项目：$PROJECT"
+          echo "PROJECT=$PROJECT" >> $GITHUB_ENV
 
-      - name: Inspect Xcode project
+      - name: Build iOS app
         run: |
-          xcodebuild -list -project "$XCODE_PROJECT" | tee build-info.txt
+          xcodebuild \
+            -project "$PROJECT" \
+            -scheme "AI扒歌助手" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
 
-      - name: Save build information
-        if: always()
+      - name: Package app
+        run: |
+          APP=$(find build/DerivedData/Build/Products/Release-iphoneos \
+            -maxdepth 1 -name "*.app" -print -quit)
+          if [ -z "$APP" ]; then
+            echo "没有找到编译生成的 App"
+            exit 1
+          fi
+          mkdir -p output
+          ditto -c -k --sequesterRsrc --keepParent \
+            "$APP" output/AI扒歌助手-未签名版.zip
+
+      - name: Upload build result
         uses: actions/upload-artifact@v4
         with:
-          name: ios-build-info
-          path: build-info.txt
-          if-no-files-found: ignore
+          name: AI扒歌助手-iOS编译结果
+          path: output/AI扒歌助手-未签名版.zip
